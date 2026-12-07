@@ -242,7 +242,7 @@ static void resolve_manual_input(App *a, const char *text) {
     gtk_widget_add_css_class(a->lbl_match, "match-err");
 
     if (!text || !text[0]) {
-        gtk_label_set_text(GTK_LABEL(a->lbl_match), "UUID, oturum adı ya da ekran görüntüsü (Ctrl+V / sürükle-bırak).");
+        gtk_label_set_text(GTK_LABEL(a->lbl_match), "PrintScreen alıp Ctrl+V yapıştır, ya da oturum adı / UUID yaz.");
         return;
     }
 
@@ -293,28 +293,13 @@ static void handle_image_file(App *a, const char *path) {
         set_status(a, "Görsel okundu ama oturum bulunamadı.", "status-warn");
 }
 
-static void on_file_picked(GObject *src, GAsyncResult *res, gpointer ud) {
-    App *a = ud;
-    GFile *f = gtk_file_dialog_open_finish(GTK_FILE_DIALOG(src), res, NULL);
-    if (!f) return;
-    char *p = g_file_get_path(f);
-    if (p) { handle_image_file(a, p); g_free(p); }
-    g_object_unref(f);
-}
-
-static void on_pick_image_clicked(GtkButton *btn, gpointer ud) {
-    (void)btn;
-    App *a = ud;
-    GtkFileDialog *dlg = gtk_file_dialog_new();
-    gtk_file_dialog_set_title(dlg, "Oturum Ekran Görüntüsü Seç");
-    gtk_file_dialog_open(dlg, GTK_WINDOW(a->win), NULL, on_file_picked, a);
-    g_object_unref(dlg);
-}
-
 static void on_clipboard_texture(GObject *src, GAsyncResult *res, gpointer ud) {
     App *a = ud;
     GdkTexture *tex = gdk_clipboard_read_texture_finish(GDK_CLIPBOARD(src), res, NULL);
-    if (!tex) return;
+    if (!tex) {
+        set_status(a, "Panoda ekran görüntüsü yok.", "status-warn");
+        return;
+    }
     char tmp[] = "/tmp/agy_temizle_clip_XXXXXX.png";
     int fd = mkstemps(tmp, 4);
     if (fd >= 0) {
@@ -325,27 +310,35 @@ static void on_clipboard_texture(GObject *src, GAsyncResult *res, gpointer ud) {
     g_object_unref(tex);
 }
 
+static bool clipboard_has_image(GdkClipboard *cb) {
+    GdkContentFormats *fmts = gdk_clipboard_get_formats(cb);
+    return gdk_content_formats_contain_gtype(fmts, GDK_TYPE_TEXTURE) ||
+           gdk_content_formats_contain_mime_type(fmts, "image/png") ||
+           gdk_content_formats_contain_mime_type(fmts, "image/jpeg") ||
+           gdk_content_formats_contain_mime_type(fmts, "image/bmp");
+}
+
+static void on_paste_clicked(GtkButton *btn, gpointer ud) {
+    (void)btn;
+    App *a = ud;
+    GdkClipboard *cb = gdk_display_get_clipboard(gdk_display_get_default());
+    if (!clipboard_has_image(cb)) {
+        set_status(a, "Panoda ekran görüntüsü yok (PrintScreen ile al).", "status-warn");
+        return;
+    }
+    gdk_clipboard_read_texture_async(cb, NULL, on_clipboard_texture, a);
+}
+
 static gboolean on_key_pressed(GtkEventControllerKey *ctrl, guint keyval, guint keycode, GdkModifierType state, gpointer ud) {
     (void)ctrl; (void)keycode;
     App *a = ud;
     if ((state & GDK_CONTROL_MASK) && (keyval == GDK_KEY_v || keyval == GDK_KEY_V)) {
         GdkClipboard *cb = gdk_display_get_clipboard(gdk_display_get_default());
-        GdkContentFormats *fmts = gdk_clipboard_get_formats(cb);
-        if (gdk_content_formats_contain_gtype(fmts, GDK_TYPE_TEXTURE)) {
+        if (clipboard_has_image(cb)) {
             gdk_clipboard_read_texture_async(cb, NULL, on_clipboard_texture, a);
             return TRUE;
         }
     }
-    return FALSE;
-}
-
-static gboolean on_file_drop(GtkDropTarget *dt, const GValue *val, double x, double y, gpointer ud) {
-    (void)dt; (void)x; (void)y;
-    App *a = ud;
-    if (!G_VALUE_HOLDS(val, G_TYPE_FILE)) return FALSE;
-    GFile *f = g_value_get_object(val);
-    char *p = g_file_get_path(f);
-    if (p) { handle_image_file(a, p); g_free(p); return TRUE; }
     return FALSE;
 }
 
@@ -399,14 +392,11 @@ static void on_activate(GtkApplication *gtk_app, gpointer ud) {
     gtk_window_set_title(GTK_WINDOW(a->win), "agy-temizle");
     gtk_window_set_default_size(GTK_WINDOW(a->win), 520, 560);
 
-    /* Key + Drag&Drop controllers */
+    /* Capture-phase Ctrl+V so clipboard screenshot paste works even while entry is focused */
     GtkEventController *kc = gtk_event_controller_key_new();
+    gtk_event_controller_set_propagation_phase(kc, GTK_PHASE_CAPTURE);
     g_signal_connect(kc, "key-pressed", G_CALLBACK(on_key_pressed), a);
     gtk_widget_add_controller(a->win, kc);
-
-    GtkDropTarget *dt = gtk_drop_target_new(G_TYPE_FILE, GDK_ACTION_COPY);
-    g_signal_connect(dt, "drop", G_CALLBACK(on_file_drop), a);
-    gtk_widget_add_controller(a->win, GTK_EVENT_CONTROLLER(dt));
 
     GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_window_set_child(GTK_WINDOW(a->win), root);
@@ -483,14 +473,14 @@ static void on_activate(GtkApplication *gtk_app, gpointer ud) {
     g_signal_connect(a->entry_query, "changed", G_CALLBACK(on_query_changed), a);
     g_signal_connect(a->entry_query, "activate", G_CALLBACK(on_clean_manual_clicked), a);
 
-    GtkWidget *btn_img = gtk_button_new_with_label("Görsel");
+    GtkWidget *btn_img = gtk_button_new_with_label("Yapıştır");
     gtk_widget_add_css_class(btn_img, "btn-ghost");
-    g_signal_connect(btn_img, "clicked", G_CALLBACK(on_pick_image_clicked), a);
+    g_signal_connect(btn_img, "clicked", G_CALLBACK(on_paste_clicked), a);
 
     gtk_box_append(GTK_BOX(qrow), a->entry_query);
     gtk_box_append(GTK_BOX(qrow), btn_img);
 
-    a->lbl_match = gtk_label_new("UUID, oturum adı ya da ekran görüntüsü (Ctrl+V / sürükle-bırak).");
+    a->lbl_match = gtk_label_new("PrintScreen alıp Ctrl+V yapıştır, ya da oturum adı / UUID yaz.");
     gtk_label_set_xalign(GTK_LABEL(a->lbl_match), 0.0f);
     gtk_label_set_ellipsize(GTK_LABEL(a->lbl_match), PANGO_ELLIPSIZE_END);
     gtk_widget_add_css_class(a->lbl_match, "match-err");
