@@ -146,9 +146,10 @@ size_t agy_find_active(Session *out, size_t cap) {
     DIR *proc = opendir("/proc");
     if (!proc) return 0;
 
-    char conv_prefix[PATH_MAX_LEN];
+    char conv_prefix[PATH_MAX_LEN], pres_prefix[PATH_MAX_LEN];
     snprintf(conv_prefix, sizeof(conv_prefix), "%s/conversations/", agy_base_dir());
-    size_t pref_len = strlen(conv_prefix);
+    snprintf(pres_prefix, sizeof(pres_prefix), "%s/presence/", agy_base_dir());
+    size_t c_len = strlen(conv_prefix), p_len = strlen(pres_prefix);
 
     size_t count = 0;
     struct dirent *pe;
@@ -160,7 +161,7 @@ size_t agy_find_active(Session *out, size_t cap) {
         if (!cf) continue;
         if (!fgets(comm, sizeof(comm), cf)) { fclose(cf); continue; }
         fclose(cf);
-        if (strncmp(comm, "agy", 3) != 0) continue;
+        if (strcmp(comm, "agy\n") != 0 && strcmp(comm, "agy") != 0) continue;
 
         char fd_dir_path[64];
         snprintf(fd_dir_path, sizeof(fd_dir_path), "/proc/%s/fd", pe->d_name);
@@ -173,12 +174,18 @@ size_t agy_find_active(Session *out, size_t cap) {
             char lnk_path[96], target[PATH_MAX_LEN];
             snprintf(lnk_path, sizeof(lnk_path), "%s/%s", fd_dir_path, fe->d_name);
             ssize_t r = readlink(lnk_path, target, sizeof(target) - 1);
-            if (r <= (ssize_t)pref_len) continue;
+            if (r <= 0) continue;
             target[r] = '\0';
-            if (strncmp(target, conv_prefix, pref_len) != 0) continue;
 
-            const char *fname = target + pref_len;
-            if (strlen(fname) != UUID_LEN + 3 || strcmp(fname + UUID_LEN, ".db") != 0) continue;
+            const char *fname = NULL;
+            if ((size_t)r > p_len && strncmp(target, pres_prefix, p_len) == 0) {
+                const char *f = target + p_len;
+                if (strlen(f) == UUID_LEN + 5 && strcmp(f + UUID_LEN, ".lock") == 0) fname = f;
+            } else if ((size_t)r > c_len && strncmp(target, conv_prefix, c_len) == 0) {
+                const char *f = target + c_len;
+                if (strlen(f) == UUID_LEN + 3 && strcmp(f + UUID_LEN, ".db") == 0) fname = f;
+            }
+            if (!fname) continue;
 
             char uuid[UUID_LEN + 1];
             memcpy(uuid, fname, UUID_LEN);
