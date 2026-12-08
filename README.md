@@ -23,3 +23,8 @@ make
 ./agy-temizle --temizle 8ca3197b-5a1a-40bc-8aea-33c0e0b488ac
 ./agy-temizle --temizle /yol/ekran_goruntusu.png
 ```
+## İlerde Yapılcaklar
+- [ ] **Anti-bot/CAPTCHA, herhangi bir şey bypasslama. Kısacası gemini modellerininin inatla flag takınıp düşüncelerinde bunu yapmayacağım geçirmesini otomatik tespit eden, ardından da otomatikmen bağlam penceresinden çıkaran RE eklentisi eklenecek**
+- [ ] **Custom regex ve belirlenen regex tespit edildiğinde onu otomatik veya zamanlı şekilde bağlamdan çıkaran modda eklenecek**
+- [ ] **Conversation'ı geri eski haline getirme modu da eklenecek (tool callsların silinmediği ayrı, bu yukarda yazdıklarımın silinmediği ayrı olarak hesaplanıp üç farklı seçenekle eklenecek bu mod)**
+- [ ] **RE eklentisinin, agy güncellemesin de kırılmasını engellemek için her agy güncellenmesin de otomatik gerçek zamanlı çalışan; gerçek zamanlı bir makine öğrenim modeli binary diffini otomatik çözüp her şeyi kendı başına halledecek ve hiç bir sürtünme yaratmadan, pürüz çıkarmadan nokta atışı kolaylık sağlayarak bunu yapacak. Kullanıcı gözle görülür bir gecikme ve kullanıcı deneyim eksikliği hissetmeyecek**
